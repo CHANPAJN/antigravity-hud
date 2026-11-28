@@ -119,6 +119,19 @@ namespace AntigravityHud
         private string _lastHudScrollKey = "";
         private string _hoverHint = "";
         private Point _mousePt = new Point(-1, -1);
+        private Bitmap _rawSharpBackdrop = null;
+        private Bitmap _glassBackdropBmp = null;
+        private bool _glassBackdropDark = false;
+        private string _previewHostScene = "white-host";
+
+        private bool IsLiquidGlass
+        {
+            get
+            {
+                UserConfig c = _getConfig != null ? _getConfig() : null;
+                return c == null || c.LiquidGlass;
+            }
+        }
 
         // Dynamic Theme Palette (follows Windows Light/Dark or user override via ThemeManager)
         private static ThemePalette Pal { get { return ThemeManager.ForApp(); } }
@@ -308,11 +321,42 @@ namespace AntigravityHud
                 _convMenu.ForeColor = ColTextMain;
                 _convMenu.Renderer = new ToolStripProfessionalRenderer(new ThemeMenuColorTable());
             }
+            if (IsLiquidGlass && _rawSharpBackdrop != null && (_glassBackdropBmp == null || _glassBackdropDark != Pal.IsDark))
+            {
+                RebuildGlassBackdropFromRaw();
+            }
             if (IsHandleCreated)
             {
                 ApplyWindowCorners();
             }
             if (Visible) Invalidate();
+        }
+
+        private void CaptureBackdropForBounds(Rectangle screenBounds)
+        {
+            Bitmap captured = LiquidGlassRenderer.CaptureFullScreenRegion(screenBounds);
+            if (captured != null)
+            {
+                if (_rawSharpBackdrop != null) _rawSharpBackdrop.Dispose();
+                _rawSharpBackdrop = captured;
+            }
+            if (IsLiquidGlass)
+            {
+                RebuildGlassBackdropFromRaw();
+            }
+        }
+
+        private void RebuildGlassBackdropFromRaw()
+        {
+            bool dark = Pal.IsDark;
+            int winCorner = _dwmRoundedApplied ? S(8) : S(12);
+            Bitmap nextBmp = LiquidGlassRenderer.BuildWindowGlassBackdrop(_rawSharpBackdrop, Width, Height, dark, _dpi, winCorner);
+            if (nextBmp != null)
+            {
+                if (_glassBackdropBmp != null) _glassBackdropBmp.Dispose();
+                _glassBackdropBmp = nextBmp;
+                _glassBackdropDark = dark;
+            }
         }
 
         private void ApplyWindowCorners()
@@ -327,7 +371,9 @@ namespace AntigravityHud
                 {
                     _dwmRoundedApplied = true;
                     Region = null;
-                    Color bd = ColWinBorder;
+                    Color bd = IsLiquidGlass
+                        ? (Pal.IsDark ? Color.FromArgb(72, 76, 88) : Color.FromArgb(196, 206, 222))
+                        : ColWinBorder;
                     int borderColorRef = (bd.B << 16) | (bd.G << 8) | bd.R;
                     NativeMethods.DwmSetWindowAttribute(Handle, 34, ref borderColorRef, sizeof(int));
                     return;
@@ -430,6 +476,15 @@ namespace AntigravityHud
             }
             int y = Math.Max(wa.Top + gap, Math.Min(rawY, wa.Bottom - Height - gap));
 
+            if (!Visible)
+            {
+                CaptureBackdropForBounds(new Rectangle(x, y, Width, Height));
+            }
+            else if (IsLiquidGlass && _glassBackdropBmp == null)
+            {
+                RebuildGlassBackdropFromRaw();
+            }
+
             Location = new Point(x, y);
             if (!Visible) Show();
             Activate();
@@ -441,7 +496,12 @@ namespace AntigravityHud
 
         private void OnFormMouseMove(object sender, MouseEventArgs e)
         {
+            Point prevPt = _mousePt;
             _mousePt = e.Location;
+            if (IsLiquidGlass && (Math.Abs(e.X - prevPt.X) >= 5 || Math.Abs(e.Y - prevPt.Y) >= 5))
+            {
+                Invalidate();
+            }
             string newHover = "";
             TurnItem newHoveredTurn = null;
             Rectangle newHoveredRect = Rectangle.Empty;
@@ -455,10 +515,10 @@ namespace AntigravityHud
                 else
                 {
                     UserConfig cfg = _getConfig != null ? _getConfig() : null;
-                    bool isCustom = cfg != null && string.Equals(cfg.AnchorMode, "custom", StringComparison.OrdinalIgnoreCase);
+                    bool isCustom = cfg != null && cfg.IsNonDefaultAnchor;
                     newHover = isCustom
                         ? I18n.T("点击重置到默认任务栏位置 · 长按悬浮胶囊可随时拖动", "Click to reset to taskbar default · Hold bar to reposition")
-                        : I18n.T("长按悬浮胶囊（≥0.3s）可自由拖动到任意位置或副屏", "Hold the floating bar to drag it anywhere across monitors");
+                        : I18n.T("长按悬浮胶囊拖进反重力窗口即可自动磁吸跟随", "Hold and drop onto Antigravity window to auto-snap & follow");
                 }
             }
             else if (_rcLangBtn.Contains(e.Location))
@@ -896,7 +956,7 @@ namespace AntigravityHud
                 if (!hasExtApi)
                 {
                     UserConfig cfg = _getConfig != null ? _getConfig() : null;
-                    if (cfg != null && string.Equals(cfg.AnchorMode, "custom", StringComparison.OrdinalIgnoreCase))
+                    if (cfg != null && cfg.IsNonDefaultAnchor)
                     {
                         if (_onResetPosition != null) _onResetPosition();
                     }
@@ -1224,7 +1284,7 @@ namespace AntigravityHud
         private void OpenConversationMenu()
         {
             _convMenu.Items.Clear();
-            _convMenu.BackColor = ColCardBg;
+            _convMenu.BackColor = Pal.CardBg;
             _convMenu.ForeColor = ColTextMain;
             _convMenu.Renderer = new ToolStripProfessionalRenderer(new ThemeMenuColorTable());
 
@@ -1321,6 +1381,8 @@ namespace AntigravityHud
                 DisposeQuickCommandsState();
                 if (_convMenu != null && !_convMenu.IsDisposed) _convMenu.Dispose();
                 if (_convMenuFont != null) { _convMenuFont.Dispose(); _convMenuFont = null; }
+                if (_rawSharpBackdrop != null) { _rawSharpBackdrop.Dispose(); _rawSharpBackdrop = null; }
+                if (_glassBackdropBmp != null) { _glassBackdropBmp.Dispose(); _glassBackdropBmp = null; }
             }
             base.Dispose(disposing);
         }
@@ -1330,8 +1392,20 @@ namespace AntigravityHud
             RenderAll(e.Graphics);
         }
 
+        public void SetPreviewHostScene(string hostScene)
+        {
+            _previewHostScene = string.IsNullOrEmpty(hostScene) ? "white-host" : hostScene;
+        }
+
         public void RenderOffscreenToPng(string outPngPath, bool simulateTurnHover = false)
         {
+            if (IsLiquidGlass)
+            {
+                if (_rawSharpBackdrop != null) _rawSharpBackdrop.Dispose();
+                _rawSharpBackdrop = LiquidGlassRenderer.BuildSyntheticPreviewFullBackdrop(Width, Height, _previewHostScene, _dpi);
+                RebuildGlassBackdropFromRaw();
+                _mousePt = new Point(S(118), S(118));
+            }
             using (var bmp = new Bitmap(Width, Height, PixelFormat.Format32bppArgb))
             using (Graphics g = Graphics.FromImage(bmp))
             {
@@ -1400,7 +1474,29 @@ namespace AntigravityHud
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-            g.Clear(ColWinBg);
+
+            bool useGlass = IsLiquidGlass;
+            if (useGlass)
+            {
+                if (_glassBackdropBmp == null || _glassBackdropDark != Pal.IsDark ||
+                    _glassBackdropBmp.Width != Width || _glassBackdropBmp.Height != Height)
+                {
+                    RebuildGlassBackdropFromRaw();
+                }
+                if (_glassBackdropBmp != null)
+                {
+                    g.DrawImageUnscaled(_glassBackdropBmp, 0, 0);
+                }
+                else
+                {
+                    g.Clear(ColWinBg);
+                }
+                LiquidGlassRenderer.DrawCursorSpecularGlint(g, _mousePt, Width, Height, Pal.IsDark, _dpi);
+            }
+            else
+            {
+                g.Clear(ColWinBg);
+            }
 
             int pad = S(12);
             int contentW = Width - pad * 2;
@@ -1667,7 +1763,10 @@ namespace AntigravityHud
             DrawTxtL(g, modTitle, fTitle, ColTextMain, new Rectangle(ix + S(16), cy, iw - pillW - S(22), S(20)));
             cy += S(24);
 
-            using (var penDiv = new Pen(ColCardBorder, 1f))
+            Color subtleHairline = IsLiquidGlass
+                ? Color.FromArgb(Pal.IsDark ? 24 : 18, Pal.IsDark ? Color.White : Color.Black)
+                : ColCardBorder;
+            using (var penDiv = new Pen(subtleHairline, 1f))
             {
                 g.DrawLine(penDiv, ix, cy, ix + iw, cy);
             }
@@ -1695,7 +1794,7 @@ namespace AntigravityHud
             DrawSegmentedTickGauge(g, rcTicks, hud, budget);
             cy += S(16);
 
-            using (var penDiv2 = new Pen(ColCardBorder, 1f))
+            using (var penDiv2 = new Pen(subtleHairline, 1f))
             {
                 g.DrawLine(penDiv2, ix, cy, ix + iw, cy);
             }
@@ -1872,7 +1971,10 @@ namespace AntigravityHud
             }
 
             by += S(28);
-            using (var penDiv = new Pen(ColCardBorder, 1f))
+            Color card2Hairline = IsLiquidGlass
+                ? Color.FromArgb(Pal.IsDark ? 24 : 18, Pal.IsDark ? Color.White : Color.Black)
+                : ColCardBorder;
+            using (var penDiv = new Pen(card2Hairline, 1f))
             {
                 g.DrawLine(penDiv, ix, by, ix + iw, by);
             }
@@ -1929,15 +2031,23 @@ namespace AntigravityHud
 
         private void DrawSegmentedTickGauge(Graphics g, Rectangle rc, HudSnapshot hud, long budget)
         {
+            long baseTok = hud != null ? (hud.SysTokens + hud.ToolsTokens) : 0L;
+            long respTok = hud != null ? hud.RespTokens : 0L;
+            long resTok = hud != null ? hud.ResultsTokens : 0L;
+            long userTok = hud != null ? hud.UserTokens : 0L;
+
+            if (IsLiquidGlass)
+            {
+                LiquidGlassRenderer.DrawContinuousLiquidGauge(
+                    g, rc, baseTok, respTok, resTok, userTok, budget, Pal, _dpi);
+                return;
+            }
+
             const int totalTicks = 36;
             float gap = S(2.2f);
             float cellW = (rc.Width - gap * (totalTicks - 1)) / totalTicks;
             if (cellW < 2f) cellW = 2f;
 
-            long baseTok = hud != null ? (hud.SysTokens + hud.ToolsTokens) : 0L;
-            long respTok = hud != null ? hud.RespTokens : 0L;
-            long resTok = hud != null ? hud.ResultsTokens : 0L;
-            long userTok = hud != null ? hud.UserTokens : 0L;
             long usedSum = baseTok + respTok + resTok + userTok;
 
             int litTicks = (budget > 0 && usedSum > 0)
@@ -2387,7 +2497,10 @@ namespace AntigravityHud
                     FillRoundCard(g, rcHit, S(6), Pal.IsDark ? Pal.PinRowBg : Color.FromArgb(248, 250, 252), expBd);
 
                     var rcTopBand = new Rectangle(rcHit.X + 1, rcHit.Y + 1, rcHit.Width - 2, rowH);
-                    using (var brTop = new SolidBrush(ColCardBg))
+                    Color topBandFill = IsLiquidGlass
+                        ? (Pal.IsDark ? Color.FromArgb(26, 255, 255, 255) : Color.FromArgb(145, 255, 255, 255))
+                        : ColCardBg;
+                    using (var brTop = new SolidBrush(topBandFill))
                     using (GraphicsPath gpTop = CreateRoundPath(rcTopBand, S(5)))
                     {
                         g.FillPath(brTop, gpTop);
@@ -3114,7 +3227,10 @@ namespace AntigravityHud
                     }
                     else if (drawn % 2 == 1)
                     {
-                        using (var brAlt = new SolidBrush(ColRowAltBg))
+                        Color altFill = IsLiquidGlass
+                            ? (Pal.IsDark ? Color.FromArgb(24, 255, 255, 255) : Color.FromArgb(115, 255, 255, 255))
+                            : ColRowAltBg;
+                        using (var brAlt = new SolidBrush(altFill))
                         {
                             g.FillRectangle(brAlt, rcRow);
                         }
@@ -3370,7 +3486,7 @@ namespace AntigravityHud
             bool hasExtConv = hasExtLedger && extApi.ConvUsd > 0.0001;
             bool hasExtToday = hasExtLedger && extApi.TodayUsd > 0.0001;
             UserConfig cfg = _getConfig != null ? _getConfig() : null;
-            bool isCustomPos = cfg != null && string.Equals(cfg.AnchorMode, "custom", StringComparison.OrdinalIgnoreCase);
+            bool isCustomPos = cfg != null && cfg.IsNonDefaultAnchor;
             bool isPosLocked = cfg != null && cfg.PositionLocked;
 
             var rcBar = new Rectangle(x, y, w, h);
@@ -3521,6 +3637,11 @@ namespace AntigravityHud
             }
 
             DrawTxtL(g, leftStatus, fSmall, statusCol, new Rectangle(x + S(2), y, _rcOpenFolder.Left - x - S(8), h));
+
+            if (IsLiquidGlass)
+            {
+                LiquidGlassRenderer.DrawWindowSpecularRim(g, Width, Height, _dwmRoundedApplied ? S(8) : S(12), Pal.IsDark);
+            }
         }
 
         // ================= VECTOR & DRAWING HELPERS =================
@@ -3652,9 +3773,22 @@ namespace AntigravityHud
             DrawTxtC(g, txt, font, col, rc);
         }
 
-        private static void FillRoundCard(Graphics g, Rectangle rc, int radius, Color fill, Color border)
+        private void FillRoundCard(Graphics g, Rectangle rc, int radius, Color fill, Color border)
         {
             if (rc.Width <= 1 || rc.Height <= 1) return;
+
+            // Solid progress tracks/bars (fill == border) stay crisp solid vectors in both modes
+            if (IsLiquidGlass && fill != border)
+            {
+                ThemePalette pal = Pal;
+                bool isElevated = (fill.R == pal.CardBg.R && fill.G == pal.CardBg.G && fill.B == pal.CardBg.B) ||
+                                  (pal.IsDark && fill.R == 52 && fill.G == 52 && fill.B == 60);
+                bool hasAccentBd = !(border.R == pal.CardBorder.R && border.G == pal.CardBorder.G && border.B == pal.CardBorder.B) &&
+                                   !(pal.IsDark && border.R == 76 && border.G == 76 && border.B == 86);
+                LiquidGlassRenderer.DrawGlassRoundSurface(g, rc, radius, fill, border, pal, isElevated, hasAccentBd, _mousePt);
+                return;
+            }
+
             using (GraphicsPath gp = CreateRoundPath(rc, radius))
             {
                 using (var br = new SolidBrush(fill))

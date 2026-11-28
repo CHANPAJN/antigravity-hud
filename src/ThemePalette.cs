@@ -86,9 +86,9 @@ namespace AntigravityHud
             TrackBg = Color.FromArgb(226, 232, 240),
             BarEmptyTrack = Color.FromArgb(229, 233, 240),
 
-            TextMain = Color.FromArgb(24, 24, 27),
-            TextSub = Color.FromArgb(113, 113, 122),
-            TextMuted = Color.FromArgb(161, 161, 170),
+            TextMain = Color.FromArgb(20, 22, 26),
+            TextSub = Color.FromArgb(88, 94, 106),
+            TextMuted = Color.FromArgb(138, 144, 156),
 
             Accent = Color.FromArgb(37, 99, 235),
             AccentSoft = Color.FromArgb(232, 240, 254),
@@ -156,9 +156,9 @@ namespace AntigravityHud
             TrackBg = Color.FromArgb(52, 52, 59),
             BarEmptyTrack = Color.FromArgb(50, 50, 57),
 
-            TextMain = Color.FromArgb(244, 244, 245),
-            TextSub = Color.FromArgb(161, 161, 170),
-            TextMuted = Color.FromArgb(113, 113, 122),
+            TextMain = Color.FromArgb(246, 247, 250),
+            TextSub = Color.FromArgb(178, 182, 192),
+            TextMuted = Color.FromArgb(130, 134, 146),
 
             Accent = Color.FromArgb(96, 165, 250),
             AccentSoft = Color.FromArgb(32, 46, 72),

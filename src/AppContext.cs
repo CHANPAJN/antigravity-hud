@@ -14,14 +14,19 @@ namespace AntigravityHud
         private readonly UserConfig _config;
         private readonly LocalTelemetryEngine _engine;
         private readonly TrayPopupForm _popup;
+        private readonly HoverPeekForm _hoverPeek;
         private readonly TaskbarCapsuleBarForm _bar;
         private readonly ModernContextMenuForm _contextMenu;
         private readonly System.Windows.Forms.Timer _timer;
         private readonly System.Windows.Forms.Timer _winTitleWatchTimer;
         private readonly System.Windows.Forms.Timer _outsideClickTimer;
         private readonly string _agRoot;
+        private readonly float _dpiScale;
         private readonly NativeMethods.WinEventDelegate _winEventDelegate;
+        private readonly NativeMethods.WinEventDelegate _locEventDelegate;
         private IntPtr _winEventHook = IntPtr.Zero;
+        private IntPtr _locEventHook = IntPtr.Zero;
+        private uint _hookedAgPid;
 
         private readonly HashSet<uint> _agPidCache = new HashSet<uint>();
         private DateTime _lastPidScanUtc = DateTime.MinValue;
@@ -29,11 +34,13 @@ namespace AntigravityHud
         private string _currentAgWinTitle = "";
 
         private string _selectedConvKey = "";
+        private DashboardData _latestData = new DashboardData();
         private bool _wasMouseDown;
 
         public TaskbarAppContext()
         {
             float dpiScale = NativeMethods.GetSystemDpiScale();
+            _dpiScale = dpiScale;
             string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             _agRoot = Path.Combine(userProfile, ".gemini", "antigravity");
 
@@ -62,7 +69,9 @@ namespace AntigravityHud
                 },
                 onOpenLogs: OpenBrainFolder,
                 onExitApp: ExitCleanly,
-                getAutostart: ConfigStore.IsAutostartEnabled
+                getAutostart: ConfigStore.IsAutostartEnabled,
+                onToggleWindowSnap: ToggleWindowFollowMode,
+                onToggleLiquidGlass: ToggleLiquidGlassMode
             );
 
             _popup = new TrayPopupForm(
@@ -106,6 +115,7 @@ namespace AntigravityHud
 
                 if (_popup.Visible)
                 {
+                    if (_hoverPeek != null && _hoverPeek.Visible) _hoverPeek.Hide();
                     _wasMouseDown = ((NativeMethods.GetAsyncKeyState(0x01) & 0x8000) != 0) ||
                                     ((NativeMethods.GetAsyncKeyState(0x02) & 0x8000) != 0);
                     _outsideClickTimer.Start();
@@ -116,6 +126,8 @@ namespace AntigravityHud
                 }
             };
 
+            _hoverPeek = new HoverPeekForm(dpiScale, () => _config);
+
             _outsideClickTimer = new System.Windows.Forms.Timer { Interval = 50 };
             _outsideClickTimer.Tick += OnOutsideClickWatchTick;
 
@@ -124,7 +136,13 @@ namespace AntigravityHud
                 _config,
                 TogglePopupFromBar,
                 OnBarPositionChanged,
-                ShowModernContextMenu);
+                ShowModernContextMenu,
+                OnCapsuleHoverPeekChanged);
+            _bar.BindWindowIntegration(
+                FindTopVisibleAntigravityWindowAtPoint,
+                () => _lastActiveAgHwnd,
+                IsAntigravityOrSelfForeground,
+                OnCapsuleFollowedWindowDelta);
             _bar.Show();
 
             SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
@@ -133,15 +151,19 @@ namespace AntigravityHud
             PollActiveAntigravityWindowTitle(true);
             RefreshAll(true);
             _bar.RenderLayered(true);
+            TryAutoPromoteCustomOverAntigravity();
+            EnsureProcessLocationHook();
             _bar.EnsureDockedAndZOrder();
 
-            // Event-driven Z-order & instant window switch detection
+            // Event-driven Z-order, minimize/restore & instant window switch detection
             _winEventDelegate = OnWinEventForeground;
+            _locEventDelegate = OnWinEventLocationChange;
             _winEventHook = NativeMethods.SetWinEventHook(
                 NativeMethods.EVENT_SYSTEM_FOREGROUND,
-                NativeMethods.EVENT_SYSTEM_FOREGROUND,
+                NativeMethods.EVENT_SYSTEM_MINIMIZEEND,
                 IntPtr.Zero, _winEventDelegate, 0, 0,
-                NativeMethods.WINEVENT_OUTOFCONTEXT);
+                NativeMethods.WINEVENT_OUTOFCONTEXT | NativeMethods.WINEVENT_SKIPOWNPROCESS);
+            EnsureProcessLocationHook();
 
             // Sub-200ms lightweight Win32 GetWindowText check for instant window title tracking
             _winTitleWatchTimer = new System.Windows.Forms.Timer { Interval = 180 };
@@ -175,6 +197,7 @@ namespace AntigravityHud
 
         private void ShowModernContextMenu(Point screenPt)
         {
+            if (_hoverPeek != null && _hoverPeek.Visible) _hoverPeek.Hide();
             if (_popup != null && _popup.Visible) _popup.Hide();
             if (_contextMenu != null && !_contextMenu.IsDisposed)
             {
@@ -182,16 +205,274 @@ namespace AntigravityHud
             }
         }
 
+        private void OnCapsuleHoverPeekChanged(bool show, Rectangle barScreenBounds)
+        {
+            if (_hoverPeek == null || _hoverPeek.IsDisposed) return;
+            if (!show || (_popup != null && _popup.Visible) || (_contextMenu != null && _contextMenu.Visible))
+            {
+                if (_hoverPeek.Visible) _hoverPeek.Hide();
+                return;
+            }
+            _hoverPeek.ShowNearCapsule(barScreenBounds, _latestData, _popup != null ? _popup.CurrentScaleMode : ScaleMode.Auto);
+        }
+
         private void OnBarPositionChanged()
         {
+            if (_config.IsWindowFollow && _bar != null && !_bar.IsDisposed)
+            {
+                Rectangle rc = _bar.GetActualScreenBounds();
+                IntPtr hit = FindTopVisibleAntigravityWindowAtPoint(new Point(rc.Left + rc.Width / 2, rc.Top + rc.Height / 2));
+                if (hit != IntPtr.Zero) _lastActiveAgHwnd = hit;
+            }
+            EnsureProcessLocationHook();
             ConfigStore.Save(_config);
             if (_contextMenu != null && _contextMenu.Visible) _contextMenu.Invalidate();
             if (_popup != null && _popup.Visible) _popup.Invalidate();
         }
 
+        private void ToggleWindowFollowMode()
+        {
+            if (_bar == null || _bar.IsDisposed) return;
+
+            if (_config.IsWindowFollow)
+            {
+                _bar.ResetToTaskbarDefault();
+                EnsureProcessLocationHook();
+                return;
+            }
+
+            PollActiveAntigravityWindowTitle(true);
+            IntPtr agHwnd = _lastActiveAgHwnd;
+            NativeMethods.RECT winRc;
+            if (agHwnd == IntPtr.Zero || NativeMethods.IsIconic(agHwnd) || !NativeMethods.TryGetVisibleWindowRect(agHwnd, out winRc))
+            {
+                return;
+            }
+
+            Rectangle curBar = _bar.GetActualScreenBounds();
+            Point curMid = new Point(curBar.Left + curBar.Width / 2, curBar.Top + curBar.Height / 2);
+            bool alreadyInside = curMid.X >= winRc.Left && curMid.X <= winRc.Right &&
+                                 curMid.Y >= winRc.Top && curMid.Y <= winRc.Bottom;
+
+            if (alreadyInside)
+            {
+                _bar.AttachToAntigravityWindow(agHwnd, curBar);
+            }
+            else
+            {
+                int sPadX = (int)Math.Round(236 * _dpiScale);
+                int sPadY = (int)Math.Round(30 * _dpiScale);
+                var targetRect = new Rectangle(
+                    winRc.Left + sPadX,
+                    winRc.Bottom - sPadY - curBar.Height,
+                    curBar.Width,
+                    curBar.Height);
+                _bar.AttachToAntigravityWindow(agHwnd, targetRect);
+            }
+
+            EnsureProcessLocationHook();
+            ConfigStore.Save(_config);
+            _bar.RenderLayered(true);
+            _bar.EnsureDockedAndZOrder();
+            if (_popup != null && _popup.Visible)
+            {
+                _popup.ShowNearBar(_bar.GetActualScreenBounds());
+            }
+        }
+
+        private void TryAutoPromoteCustomOverAntigravity()
+        {
+            if (!string.Equals(_config.AnchorMode, "custom", StringComparison.OrdinalIgnoreCase) || _bar == null || _bar.IsDisposed)
+                return;
+
+            Rectangle cur = _bar.GetActualScreenBounds();
+            Point mid = new Point(cur.Left + cur.Width / 2, cur.Top + cur.Height / 2);
+
+            IntPtr hTray = NativeMethods.FindWindow("Shell_TrayWnd", null);
+            if (hTray != IntPtr.Zero)
+            {
+                NativeMethods.RECT rcTray;
+                if (NativeMethods.GetWindowRect(hTray, out rcTray) &&
+                    mid.X >= rcTray.Left && mid.X <= rcTray.Right &&
+                    mid.Y >= rcTray.Top && mid.Y <= rcTray.Bottom)
+                {
+                    return;
+                }
+            }
+
+            IntPtr hitAg = FindTopVisibleAntigravityWindowAtPoint(mid);
+            if (hitAg == IntPtr.Zero && _lastActiveAgHwnd != IntPtr.Zero && !NativeMethods.IsIconic(_lastActiveAgHwnd))
+            {
+                NativeMethods.RECT rcLast;
+                if (NativeMethods.TryGetVisibleWindowRect(_lastActiveAgHwnd, out rcLast) &&
+                    mid.X >= rcLast.Left && mid.X <= rcLast.Right &&
+                    mid.Y >= rcLast.Top && mid.Y <= rcLast.Bottom)
+                {
+                    hitAg = _lastActiveAgHwnd;
+                }
+            }
+            if (hitAg != IntPtr.Zero && _bar.AttachToAntigravityWindow(hitAg, cur))
+            {
+                _lastActiveAgHwnd = hitAg;
+                ConfigStore.Save(_config);
+            }
+        }
+
+        private void OnCapsuleFollowedWindowDelta(int dx, int dy)
+        {
+            if (_hoverPeek != null && !_hoverPeek.IsDisposed && _hoverPeek.Visible)
+            {
+                _hoverPeek.Hide();
+            }
+            if (_popup != null && !_popup.IsDisposed && _popup.Visible && (dx != 0 || dy != 0))
+            {
+                Point p = _popup.Location;
+                NativeMethods.SetWindowPos(
+                    _popup.Handle, NativeMethods.HWND_TOPMOST,
+                    p.X + dx, p.Y + dy, _popup.Width, _popup.Height,
+                    NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_SHOWWINDOW);
+            }
+        }
+
+        private bool IsAntigravityOrSelfForeground()
+        {
+            if ((_popup != null && _popup.Visible) || (_contextMenu != null && _contextMenu.Visible))
+                return true;
+
+            IntPtr fg = NativeMethods.GetForegroundWindow();
+            if (fg == IntPtr.Zero) return false;
+            if (_bar != null && !_bar.IsDisposed && fg == _bar.Handle) return true;
+            if (_popup != null && !_popup.IsDisposed && fg == _popup.Handle) return true;
+            if (_contextMenu != null && !_contextMenu.IsDisposed && fg == _contextMenu.Handle) return true;
+            if (_lastActiveAgHwnd != IntPtr.Zero && fg == _lastActiveAgHwnd) return true;
+            return IsAntigravityMainWindow(fg);
+        }
+
+        private IntPtr FindTopVisibleAntigravityWindowAtPoint(Point screenPt)
+        {
+            RefreshAgPidsIfNeeded(false);
+            IntPtr matched = IntPtr.Zero;
+
+            NativeMethods.EnumWindows((h, l) =>
+            {
+                if (!NativeMethods.IsWindowVisible(h) || NativeMethods.IsIconic(h))
+                    return true;
+                if ((_bar != null && !_bar.IsDisposed && h == _bar.Handle) ||
+                    (_popup != null && !_popup.IsDisposed && h == _popup.Handle) ||
+                    (_contextMenu != null && !_contextMenu.IsDisposed && h == _contextMenu.Handle))
+                {
+                    return true;
+                }
+
+                var cls = new StringBuilder(128);
+                NativeMethods.GetClassName(h, cls, cls.Capacity);
+                string clsName = cls.ToString();
+                if (clsName == "Progman" || clsName == "WorkerW" || clsName == "Shell_TrayWnd" || clsName == "Shell_SecondaryTrayWnd")
+                    return true;
+
+                NativeMethods.RECT rc;
+                if (!NativeMethods.TryGetVisibleWindowRect(h, out rc))
+                    return true;
+                if (screenPt.X < rc.Left || screenPt.X > rc.Right || screenPt.Y < rc.Top || screenPt.Y > rc.Bottom)
+                    return true;
+
+                if (clsName == "Chrome_WidgetWin_1")
+                {
+                    uint pid;
+                    NativeMethods.GetWindowThreadProcessId(h, out pid);
+                    if (_agPidCache.Contains(pid))
+                    {
+                        matched = h;
+                        return false;
+                    }
+                    RefreshAgPidsIfNeeded(true);
+                    if (_agPidCache.Contains(pid))
+                    {
+                        matched = h;
+                        return false;
+                    }
+                }
+
+                // Ignore transparent/overlay helper windows without titles; stop if a real opaque app window covers the point
+                var tb = new StringBuilder(64);
+                if (NativeMethods.GetWindowText(h, tb, tb.Capacity) > 0)
+                {
+                    return false;
+                }
+                return true;
+            }, IntPtr.Zero);
+
+            return matched;
+        }
+
+        private void EnsureProcessLocationHook()
+        {
+            if (_locEventDelegate == null) return;
+
+            uint targetPid = 0;
+            if (_config.IsWindowFollow && _lastActiveAgHwnd != IntPtr.Zero && NativeMethods.IsWindow(_lastActiveAgHwnd))
+            {
+                NativeMethods.GetWindowThreadProcessId(_lastActiveAgHwnd, out targetPid);
+            }
+
+            if (targetPid == _hookedAgPid && (_locEventHook != IntPtr.Zero || targetPid == 0))
+                return;
+
+            if (_locEventHook != IntPtr.Zero)
+            {
+                NativeMethods.UnhookWinEvent(_locEventHook);
+                _locEventHook = IntPtr.Zero;
+            }
+            _hookedAgPid = 0;
+
+            if (targetPid != 0)
+            {
+                _locEventHook = NativeMethods.SetWinEventHook(
+                    NativeMethods.EVENT_OBJECT_DESTROY,
+                    NativeMethods.EVENT_OBJECT_LOCATIONCHANGE,
+                    IntPtr.Zero, _locEventDelegate, targetPid, 0,
+                    NativeMethods.WINEVENT_OUTOFCONTEXT | NativeMethods.WINEVENT_SKIPOWNPROCESS);
+                _hookedAgPid = targetPid;
+            }
+        }
+
+        private void OnWinEventLocationChange(
+            IntPtr hWinEventHook, uint eventType, IntPtr hwnd,
+            int idObject, int idChild, uint dwEventThread, uint dwmsEventTime)
+        {
+            // Strictly filter to top-level OBJID_WINDOW (0) to keep idle CPU at 0.00%
+            if (idObject != 0 || idChild != 0 || hwnd == IntPtr.Zero) return;
+            if (hwnd != _lastActiveAgHwnd) return;
+
+            if (eventType == NativeMethods.EVENT_OBJECT_LOCATIONCHANGE)
+            {
+                if (_bar != null && !_bar.IsDisposed && !_bar.IsDragging)
+                {
+                    _bar.FollowWindowImmediate();
+                }
+            }
+            else if (eventType == NativeMethods.EVENT_OBJECT_DESTROY ||
+                     eventType == NativeMethods.EVENT_OBJECT_HIDE ||
+                     eventType == NativeMethods.EVENT_OBJECT_SHOW)
+            {
+                if (_bar != null && !_bar.IsDisposed && !_bar.IsDragging)
+                {
+                    if (eventType == NativeMethods.EVENT_OBJECT_DESTROY)
+                    {
+                        _lastActiveAgHwnd = IntPtr.Zero;
+                        PollActiveAntigravityWindowTitle(true);
+                        EnsureProcessLocationHook();
+                    }
+                    _bar.EnsureDockedAndZOrder();
+                }
+            }
+        }
+
         private void SetBarStyle(string style)
         {
             _config.BarStyle = style;
+            _config.BarCustomWidth = 0;
+            _config.BarCustomHeight = 0;
             ConfigStore.Save(_config);
             if (_bar != null && !_bar.IsDisposed)
             {
@@ -208,10 +489,18 @@ namespace AntigravityHud
             ApplyThemeAcrossWindows();
         }
 
+        private void ToggleLiquidGlassMode()
+        {
+            _config.LiquidGlass = !_config.LiquidGlass;
+            ConfigStore.Save(_config);
+            ApplyThemeAcrossWindows();
+        }
+
         private void ApplyThemeAcrossWindows()
         {
             if (_bar != null && !_bar.IsDisposed) _bar.RenderLayered(true);
             if (_popup != null && !_popup.IsDisposed) _popup.RefreshThemeChrome();
+            if (_hoverPeek != null && !_hoverPeek.IsDisposed) _hoverPeek.RefreshThemeChrome();
             if (_contextMenu != null && !_contextMenu.IsDisposed) _contextMenu.RefreshThemeChrome();
         }
 
@@ -233,6 +522,7 @@ namespace AntigravityHud
             {
                 _bar.ResetToTaskbarDefault();
             }
+            EnsureProcessLocationHook();
             if (_popup != null && _popup.Visible)
             {
                 _popup.ShowNearBar(_bar.GetActualScreenBounds());
@@ -299,15 +589,23 @@ namespace AntigravityHud
             IntPtr hWinEventHook, uint eventType, IntPtr hwnd,
             int idObject, int idChild, uint dwEventThread, uint dwmsEventTime)
         {
-            if (_bar != null && !_bar.IsDisposed && !_bar.IsDragging)
-                _bar.EnsureDockedAndZOrder();
+            if (eventType != NativeMethods.EVENT_SYSTEM_FOREGROUND &&
+                eventType != NativeMethods.EVENT_SYSTEM_MINIMIZESTART &&
+                eventType != NativeMethods.EVENT_SYSTEM_MINIMIZEEND)
+            {
+                return;
+            }
 
-            if (hwnd != IntPtr.Zero && IsAntigravityMainWindow(hwnd))
+            if (hwnd != IntPtr.Zero && IsAntigravityMainWindow(hwnd) && !NativeMethods.IsIconic(hwnd))
             {
                 _lastActiveAgHwnd = hwnd;
+                EnsureProcessLocationHook();
                 if (PollActiveAntigravityWindowTitle(false))
                     RefreshAll(false);
             }
+
+            if (_bar != null && !_bar.IsDisposed && !_bar.IsDragging)
+                _bar.EnsureDockedAndZOrder();
         }
 
         private void RefreshAgPidsIfNeeded(bool force)
@@ -395,6 +693,7 @@ namespace AntigravityHud
 
         private void TogglePopupFromBar()
         {
+            if (_hoverPeek != null && _hoverPeek.Visible) _hoverPeek.Hide();
             if (_contextMenu != null && _contextMenu.Visible) _contextMenu.Hide();
             if (_popup.Visible)
             {
@@ -423,7 +722,12 @@ namespace AntigravityHud
         private void RefreshAll(bool forceFull)
         {
             DashboardData data = _engine.Query(_selectedConvKey, forceFull, _currentAgWinTitle);
+            _latestData = data;
             _popup.UpdateData(data, _selectedConvKey);
+            if (_hoverPeek != null && !_hoverPeek.IsDisposed && _hoverPeek.Visible)
+            {
+                _hoverPeek.UpdateTelemetry(data, _popup.CurrentScaleMode);
+            }
             _bar.UpdateTelemetry(data, _popup.CurrentScaleMode);
         }
 
@@ -448,11 +752,17 @@ namespace AntigravityHud
             _timer.Stop();
             _winTitleWatchTimer.Stop();
             _outsideClickTimer.Stop();
+            if (_locEventHook != IntPtr.Zero)
+            {
+                NativeMethods.UnhookWinEvent(_locEventHook);
+                _locEventHook = IntPtr.Zero;
+            }
             if (_winEventHook != IntPtr.Zero)
             {
                 NativeMethods.UnhookWinEvent(_winEventHook);
                 _winEventHook = IntPtr.Zero;
             }
+            if (_hoverPeek != null && !_hoverPeek.IsDisposed) _hoverPeek.Close();
             if (_contextMenu != null && !_contextMenu.IsDisposed) _contextMenu.Close();
             if (_popup != null && !_popup.IsDisposed) _popup.Close();
             if (_bar != null && !_bar.IsDisposed) _bar.Close();

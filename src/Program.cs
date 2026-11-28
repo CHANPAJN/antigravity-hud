@@ -69,30 +69,56 @@ namespace AntigravityHud
 
         private static void RunConfigSelfTest()
         {
-            var cfg = new UserConfig
+            string existingRaw = null;
+            try
             {
-                AnchorMode = "custom",
-                CustomX = 1280,
-                CustomY = 24,
-                HorizontalAlign = "right",
-                MonitorDeviceName = @"\\.\DISPLAY1",
-                PositionLocked = false,
-                Language = "en",
-                AutoMemoryGuard = false,
-                ScaleMode = "auto",
-                BarStyle = "minimal",
-                ThemeMode = "dark"
-            };
-            ConfigStore.Save(cfg);
-            UserConfig loaded = ConfigStore.Load();
-            if (loaded.AnchorMode != "custom" || loaded.CustomX != 1280 || loaded.CustomY != 24 ||
-                loaded.HorizontalAlign != "right" || loaded.Language != "en" || loaded.AutoMemoryGuard ||
-                loaded.BarStyle != "minimal" || loaded.ThemeMode != "dark")
-            {
-                Environment.Exit(2);
+                if (File.Exists(ConfigStore.ConfigFilePath))
+                    existingRaw = File.ReadAllText(ConfigStore.ConfigFilePath, Encoding.UTF8);
             }
-            // Restore clean defaults after self-test
-            ConfigStore.Save(new UserConfig());
+            catch { }
+
+            try
+            {
+                var cfg = new UserConfig
+                {
+                    AnchorMode = "window-follow",
+                    CustomX = 1280,
+                    CustomY = 24,
+                    HorizontalAlign = "left",
+                    VerticalAlign = "bottom",
+                    WinOffsetX = 248,
+                    WinOffsetY = 32,
+                    MonitorDeviceName = @"\\.\DISPLAY1",
+                    PositionLocked = false,
+                    Language = "en",
+                    AutoMemoryGuard = false,
+                    ScaleMode = "auto",
+                    BarStyle = "minimal",
+                    ThemeMode = "dark",
+                    LiquidGlass = false
+                };
+                ConfigStore.Save(cfg);
+                UserConfig loaded = ConfigStore.Load();
+                if (loaded.AnchorMode != "window-follow" || loaded.CustomX != 1280 || loaded.CustomY != 24 ||
+                    loaded.HorizontalAlign != "left" || loaded.VerticalAlign != "bottom" ||
+                    loaded.WinOffsetX != 248 || loaded.WinOffsetY != 32 ||
+                    loaded.Language != "en" || loaded.AutoMemoryGuard ||
+                    loaded.BarStyle != "minimal" || loaded.ThemeMode != "dark" || loaded.LiquidGlass)
+                {
+                    Environment.Exit(2);
+                }
+            }
+            finally
+            {
+                try
+                {
+                    if (existingRaw != null)
+                        File.WriteAllText(ConfigStore.ConfigFilePath, existingRaw, new UTF8Encoding(false));
+                    else
+                        ConfigStore.Save(new UserConfig());
+                }
+                catch { }
+            }
         }
 
         private static void RunOffscreenRenderPreview(string[] args)
@@ -102,6 +128,11 @@ namespace AntigravityHud
             {
                 string mode = args.Length >= 3 && !args[2].StartsWith("--", StringComparison.Ordinal) ? args[2] : "hud";
                 bool useDemo = false;
+                bool forceSolid = false;
+                string hostScene = "white-host";
+                string barStyleArg = "";
+                int barWidthArg = 0;
+                int barHeightArg = 0;
                 string langArg = "auto";
                 string themeArg = "";
                 string reqConv = "";
@@ -111,6 +142,26 @@ namespace AntigravityHud
                     if (args[i] == "--demo")
                     {
                         useDemo = true;
+                    }
+                    else if (args[i] == "--solid")
+                    {
+                        forceSolid = true;
+                    }
+                    else if (args[i] == "--host" && i + 1 < args.Length)
+                    {
+                        hostScene = args[++i];
+                    }
+                    else if (args[i] == "--bar-style" && i + 1 < args.Length)
+                    {
+                        barStyleArg = args[++i];
+                    }
+                    else if (args[i] == "--bar-width" && i + 1 < args.Length)
+                    {
+                        int.TryParse(args[++i], out barWidthArg);
+                    }
+                    else if (args[i] == "--bar-height" && i + 1 < args.Length)
+                    {
+                        int.TryParse(args[++i], out barHeightArg);
                     }
                     else if (args[i] == "--lang" && i + 1 < args.Length)
                     {
@@ -139,7 +190,11 @@ namespace AntigravityHud
                 {
                     Language = langArg,
                     AnchorMode = mode == "hud_custom_pos" ? "custom" : "taskbar-auto",
-                    ThemeMode = string.IsNullOrEmpty(themeArg) ? "auto" : themeArg
+                    BarStyle = string.IsNullOrEmpty(barStyleArg) ? "compact" : barStyleArg,
+                    BarCustomWidth = barWidthArg,
+                    BarCustomHeight = barHeightArg,
+                    ThemeMode = string.IsNullOrEmpty(themeArg) ? "auto" : themeArg,
+                    LiquidGlass = !forceSolid
                 };
 
                 LocalTelemetryEngine eng = useDemo ? null : new LocalTelemetryEngine(profile, false);
@@ -147,18 +202,31 @@ namespace AntigravityHud
                     ? DemoDataFactory.BuildDemoDashboard(false)
                     : eng.Query("", true);
 
+                if (mode == "peek")
+                {
+                    using (var peekFrm = new HoverPeekForm(dpi, () => cfg))
+                    {
+                        peekFrm.SetPreviewHostScene(hostScene);
+                        peekFrm.UpdateTelemetry(d, ScaleMode.Auto);
+                        peekFrm.RenderOffscreenToPng(outPng);
+                    }
+                    return;
+                }
+
                 if (mode == "menu")
                 {
                     var mCfg = new UserConfig
                     {
                         Language = langArg,
-                        AnchorMode = "custom",
+                        AnchorMode = "window-follow",
                         BarStyle = "compact",
                         PositionLocked = false,
-                        ThemeMode = string.Equals(themeArg, "dark", StringComparison.OrdinalIgnoreCase) ? "dark" : "auto"
+                        ThemeMode = string.Equals(themeArg, "dark", StringComparison.OrdinalIgnoreCase) ? "dark" : "auto",
+                        LiquidGlass = !forceSolid
                     };
                     using (var menuFrm = new ModernContextMenuForm(dpi, mCfg, null, null, null, null, null, null, null, null, () => false))
                     {
+                        menuFrm.SetPreviewHostScene(hostScene);
                         menuFrm.RenderOffscreenToPng(outPng);
                     }
                     return;
@@ -232,6 +300,7 @@ namespace AntigravityHud
                         string topMod = d.Today.ModelRanking.Count > 0 ? d.Today.ModelRanking[0].Key : "Carbon (High) · Gemini 4";
                         frm.EnterModelDrilldown(topMod, mode == "drill_turns" ? 1 : 0);
                     }
+                    frm.SetPreviewHostScene(hostScene);
                     frm.RenderOffscreenToPng(outPng, mode == "hud_hover");
                 }
             }

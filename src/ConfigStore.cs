@@ -24,7 +24,7 @@ namespace AntigravityHud
         public int BarCustomWidth = 0; // Uncapped free logical width when user stretches capsule; 0 = preset auto
         public int BarCustomHeight = 0; // Free logical height for dynamic font/icon scaling; 0 = default 30px
         public string ThemeMode = "auto"; // "auto" | "light" | "dark"
-        public bool LiquidGlass = true; // True optical Liquid Glass enabled by default
+        public bool LiquidGlass = false; // Crisp solid surface by default; optional SDF Liquid Glass in right-click menu
 
         public bool IsWindowFollow
         {
@@ -120,7 +120,7 @@ namespace AntigravityHud
                 string theme = JsonFastHelper.ExtractString(raw, "themeMode", 0);
                 if (theme == "auto" || theme == "light" || theme == "dark") cfg.ThemeMode = theme;
 
-                cfg.LiquidGlass = ExtractBool(raw, "liquidGlass", true);
+                cfg.LiquidGlass = ExtractBool(raw, "liquidGlass", false);
             }
             catch { }
             return cfg;

@@ -83,6 +83,7 @@ namespace AntigravityHud
                 {
                     Path.Combine(_geminiRoot, "config", "skills"),
                     Path.Combine(_geminiRoot, "antigravity-insiders", "builtin", "skills"),
+                    Path.Combine(_geminiRoot, "antigravity-ide", "builtin", "skills"),
                     Path.Combine(_geminiRoot, "antigravity", "builtin", "skills")
                 })
                 {
@@ -120,6 +121,7 @@ namespace AntigravityHud
                 foreach (string mcpRoot in new[]
                 {
                     Path.Combine(_geminiRoot, "antigravity-insiders", "mcp"),
+                    Path.Combine(_geminiRoot, "antigravity-ide", "mcp"),
                     Path.Combine(_geminiRoot, "antigravity", "mcp")
                 })
                 {
@@ -350,14 +352,13 @@ namespace AntigravityHud
             }
 
             DateTime nowUtc = DateTime.UtcNow;
-            string mainBrainDir = Path.Combine(_geminiRoot, "antigravity", "brain");
-            DateTime curBrainMtime = Directory.Exists(mainBrainDir) ? Directory.GetLastWriteTimeUtc(mainBrainDir) : DateTime.MinValue;
-            bool brainAdded = curBrainMtime != _lastBrainDirMtimeUtc;
+            long curBrainStamp = ComputeCoreBrainMtimeStamp();
+            bool brainAdded = curBrainStamp != _lastCoreBrainStamp;
 
             if (forceFullScan || brainAdded || (nowUtc - _lastDirScanUtc).TotalSeconds >= 15.0 || _states.Count == 0)
             {
                 _lastDirScanUtc = nowUtc;
-                _lastBrainDirMtimeUtc = curBrainMtime;
+                _lastCoreBrainStamp = curBrainStamp;
                 DiscoverSurfaces();
             }
 
@@ -374,21 +375,55 @@ namespace AntigravityHud
             return res;
         }
 
+        private long _lastCoreBrainStamp;
+
+        private long ComputeCoreBrainMtimeStamp()
+        {
+            long hash = 17L;
+            string[] coreDirs = { "antigravity", "antigravity-insiders", "antigravity-ide", "antigravity-cli" };
+            for (int i = 0; i < coreDirs.Length; i++)
+            {
+                string bDir = Path.Combine(_geminiRoot, coreDirs[i], "brain");
+                long ticks = Directory.Exists(bDir) ? Directory.GetLastWriteTimeUtc(bDir).Ticks : 0L;
+                hash = unchecked(hash * 31L + ticks);
+            }
+            return hash;
+        }
+
         private void DiscoverSurfaces()
         {
-            var surfaces = new[]
+            var surfaces = new List<KeyValuePair<string, string>>
             {
-                new { Dir = "antigravity", Label = "antigravity" },
-                new { Dir = "antigravity-insiders", Label = "antigravity-insiders" },
-                new { Dir = "antigravity-cli", Label = "antigravity-cli" }
+                new KeyValuePair<string, string>("antigravity", "antigravity"),
+                new KeyValuePair<string, string>("antigravity-insiders", "antigravity-insiders"),
+                new KeyValuePair<string, string>("antigravity-ide", "antigravity-ide"),
+                new KeyValuePair<string, string>("antigravity-cli", "antigravity-cli")
             };
+
+            try
+            {
+                if (Directory.Exists(_geminiRoot))
+                {
+                    foreach (string subDir in Directory.EnumerateDirectories(_geminiRoot, "antigravity-cli-*"))
+                    {
+                        string folderName = Path.GetFileName(subDir);
+                        if (!string.IsNullOrEmpty(folderName))
+                        {
+                            surfaces.Add(new KeyValuePair<string, string>(folderName, "antigravity-cli"));
+                        }
+                    }
+                }
+            }
+            catch { }
 
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             DateTime cutoffUtc = DateTime.UtcNow.AddDays(-35);
 
             foreach (var sf in surfaces)
             {
-                string root = Path.Combine(_geminiRoot, sf.Dir);
+                string sfDir = sf.Key;
+                string sfLabel = sf.Value;
+                string root = Path.Combine(_geminiRoot, sfDir);
                 string bDir = Path.Combine(root, "brain");
                 string aDir = Path.Combine(root, "annotations");
                 if (!Directory.Exists(bDir)) continue;
@@ -404,7 +439,7 @@ namespace AntigravityHud
                         var fi = new FileInfo(tp);
                         if (!fi.Exists) continue;
 
-                        string stateKey = sf.Dir + ":" + cid;
+                        string stateKey = sfDir + ":" + cid;
                         seen.Add(stateKey);
 
                         if (!_states.ContainsKey(stateKey))
@@ -415,7 +450,7 @@ namespace AntigravityHud
                                 {
                                     Key = stateKey,
                                     Cid = cid,
-                                    Surface = sf.Label,
+                                    Surface = sfLabel,
                                     TranscriptPath = tp,
                                     AnnotPath = Path.Combine(aDir, cid + ".pbtxt"),
                                     LastOffset = fi.Length,
@@ -429,7 +464,7 @@ namespace AntigravityHud
                                 {
                                     Key = stateKey,
                                     Cid = cid,
-                                    Surface = sf.Label,
+                                    Surface = sfLabel,
                                     TranscriptPath = tp,
                                     AnnotPath = Path.Combine(aDir, cid + ".pbtxt")
                                 };
@@ -2407,14 +2442,6 @@ namespace AntigravityHud
             string wt = JsonFastHelper.StripSurrogates(winTitleRaw).Trim();
             if (string.IsNullOrEmpty(wt)) return null;
 
-            // Antigravity IDE window title typically ends with " - Antigravity IDE" (uses 'antigravity' surface)
-            if (wt.IndexOf("Antigravity IDE", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                ConvTrackState ideLatest = orderedStates.FirstOrDefault(s => s.Surface == "antigravity");
-                if (ideLatest != null)
-                    return ResolveActiveSideQuestionIfNewer(ideLatest);
-            }
-
             // 1. Exact title or "<ConvTitle> - <Workspace>" prefix match (longest title wins if prefix overlaps)
             ConvTrackState bestExact = _states.Values
                 .Where(s => !string.IsNullOrEmpty(s.Title) &&
@@ -2427,12 +2454,13 @@ namespace AntigravityHud
             if (bestExact != null)
                 return ResolveActiveSideQuestionIfNewer(bestExact);
 
-            // 2. Fallback for truncated window titles: strip workspace suffix after the last " - "
+            // 2. Fallback for truncated window titles: strip host/workspace suffix after " - "
             int sep = wt.LastIndexOf(" - ", StringComparison.Ordinal);
             string head = (sep > 0 ? wt.Substring(0, sep) : wt).Trim();
             head = head.TrimEnd('.', '…', ' ');
             if (head.Length >= 3 &&
                 !head.Equals("Antigravity", StringComparison.OrdinalIgnoreCase) &&
+                !head.Equals("Visual Studio Code", StringComparison.OrdinalIgnoreCase) &&
                 !head.StartsWith("Outside of", StringComparison.OrdinalIgnoreCase))
             {
                 ConvTrackState bestPrefix = _states.Values
@@ -2443,6 +2471,27 @@ namespace AntigravityHud
                     .FirstOrDefault();
                 if (bestPrefix != null)
                     return ResolveActiveSideQuestionIfNewer(bestPrefix);
+            }
+
+            // 3. Surface-aware fallback by host window edition (IDE / VS Code Extension / Insiders / Stable)
+            if (wt.IndexOf("Antigravity IDE", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                ConvTrackState ideLatest = orderedStates.FirstOrDefault(s =>
+                    s.Surface == "antigravity-ide" || s.Surface == "antigravity");
+                if (ideLatest != null)
+                    return ResolveActiveSideQuestionIfNewer(ideLatest);
+            }
+            else if (wt.IndexOf("Visual Studio Code", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                ConvTrackState vscLatest = orderedStates.FirstOrDefault(s => s.Surface == "antigravity");
+                if (vscLatest != null)
+                    return ResolveActiveSideQuestionIfNewer(vscLatest);
+            }
+            else if (wt.IndexOf("Insiders", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                ConvTrackState insLatest = orderedStates.FirstOrDefault(s => s.Surface == "antigravity-insiders");
+                if (insLatest != null)
+                    return ResolveActiveSideQuestionIfNewer(insLatest);
             }
 
             return orderedStates.Count > 0 ? ResolveActiveSideQuestionIfNewer(orderedStates[0]) : null;

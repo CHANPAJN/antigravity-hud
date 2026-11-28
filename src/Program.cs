@@ -95,7 +95,7 @@ namespace AntigravityHud
                     ScaleMode = "auto",
                     BarStyle = "minimal",
                     ThemeMode = "dark",
-                    LiquidGlass = false
+                    LiquidGlass = true
                 };
                 ConfigStore.Save(cfg);
                 UserConfig loaded = ConfigStore.Load();
@@ -103,7 +103,7 @@ namespace AntigravityHud
                     loaded.HorizontalAlign != "left" || loaded.VerticalAlign != "bottom" ||
                     loaded.WinOffsetX != 248 || loaded.WinOffsetY != 32 ||
                     loaded.Language != "en" || loaded.AutoMemoryGuard ||
-                    loaded.BarStyle != "minimal" || loaded.ThemeMode != "dark" || loaded.LiquidGlass)
+                    loaded.BarStyle != "minimal" || loaded.ThemeMode != "dark" || !loaded.LiquidGlass)
                 {
                     Environment.Exit(2);
                 }
@@ -128,7 +128,7 @@ namespace AntigravityHud
             {
                 string mode = args.Length >= 3 && !args[2].StartsWith("--", StringComparison.Ordinal) ? args[2] : "hud";
                 bool useDemo = false;
-                bool forceSolid = false;
+                bool useGlass = false;
                 string hostScene = "white-host";
                 string barStyleArg = "";
                 int barWidthArg = 0;
@@ -145,7 +145,11 @@ namespace AntigravityHud
                     }
                     else if (args[i] == "--solid")
                     {
-                        forceSolid = true;
+                        useGlass = false;
+                    }
+                    else if (args[i] == "--glass")
+                    {
+                        useGlass = true;
                     }
                     else if (args[i] == "--host" && i + 1 < args.Length)
                     {
@@ -194,7 +198,7 @@ namespace AntigravityHud
                     BarCustomWidth = barWidthArg,
                     BarCustomHeight = barHeightArg,
                     ThemeMode = string.IsNullOrEmpty(themeArg) ? "auto" : themeArg,
-                    LiquidGlass = !forceSolid
+                    LiquidGlass = useGlass
                 };
 
                 LocalTelemetryEngine eng = useDemo ? null : new LocalTelemetryEngine(profile, false);
@@ -222,7 +226,7 @@ namespace AntigravityHud
                         BarStyle = "compact",
                         PositionLocked = false,
                         ThemeMode = string.Equals(themeArg, "dark", StringComparison.OrdinalIgnoreCase) ? "dark" : "auto",
-                        LiquidGlass = !forceSolid
+                        LiquidGlass = useGlass
                     };
                     using (var menuFrm = new ModernContextMenuForm(dpi, mCfg, null, null, null, null, null, null, null, null, () => false))
                     {

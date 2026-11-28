@@ -229,9 +229,14 @@ namespace AntigravityHud
 
         public static string FmtSurfaceLabel(string dirKey)
         {
+            if (string.IsNullOrEmpty(dirKey))
+                return _isZh ? "主端" : "Main";
             if (string.Equals(dirKey, "antigravity-insiders", StringComparison.OrdinalIgnoreCase))
                 return _isZh ? "预览" : "Insiders";
-            if (string.Equals(dirKey, "antigravity-cli", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(dirKey, "antigravity-ide", StringComparison.OrdinalIgnoreCase))
+                return "IDE";
+            if (string.Equals(dirKey, "antigravity-cli", StringComparison.OrdinalIgnoreCase) ||
+                dirKey.StartsWith("antigravity-cli-", StringComparison.OrdinalIgnoreCase))
                 return "CLI";
             return _isZh ? "主端" : "Main";
         }

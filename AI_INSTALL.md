@@ -2,6 +2,8 @@
 
 This guide allows any AI coding agent (**Google Antigravity, Claude Code, Codex, OpenCode, or Cursor**) on Windows 10 / 11 to audit the plain-text C# source, compile locally with Windows built-in `csc.exe` in ~1 second, and launch **Antigravity HUD** in a single turn.
 
+Supports all official Antigravity surfaces out of the box: **Antigravity Stable**, **Antigravity Insiders**, **Antigravity IDE**, the **Official VS Code Extension (`Google.google-antigravity`)**, and **Antigravity CLI**.
+
 ---
 
 ## Copy & Paste Prompts for Users
@@ -39,7 +41,7 @@ This guide allows any AI coding agent (**Google Antigravity, Claude Code, Codex,
 2. **Read-Only Source Audit Gate (Mandatory Before Compiling):**
    Inspect the plain-text `.cs` source files under `src/` (16 self-contained C# files, zero NuGet packages, zero third-party `.dll` or `.exe` binaries) and `scripts/build.ps1` + `scripts/install.ps1` to verify:
    - **Zero outbound network calls**: no `HttpClient`, `WebClient`, `HttpWebRequest`, `Socket`, or telemetry upload endpoints;
-   - **Zero credential access**: never reads browser cookies, OAuth tokens, or API keys — reads only local conversation transcripts under `%USERPROFILE%\.gemini\antigravity*\brain\`;
+   - **Zero credential access**: never reads browser cookies, OAuth tokens, or API keys — reads only local conversation transcripts under `%USERPROFILE%\.gemini\antigravity*\brain\` (covering Stable, Insiders, Antigravity IDE, Official VS Code Extension, and CLI);
    - **Zero client modification**: never touches `app.asar`, client binaries, or IDE extensions.
 
 3. **1-Second Local Compile, Install & Launch (No Visual Studio or .NET SDK Needed):**
@@ -52,7 +54,7 @@ This guide allows any AI coding agent (**Google Antigravity, Claude Code, Codex,
 4. **Report Controls & Clean Uninstall Command to the User:**
    Briefly summarize the audit result and tell the user:
    - **Hover** over the capsule for a zero-focus Quick Peek card; **left-click** to open the 3-tab dashboard (`Window HUD` / `Global Ledger` / `Quick Commands`);
-   - **Drag edges/corners** to resize freely, **long-press (≥ 0.3s)** to move or drop onto an Antigravity window for magnetic snap-follow, and **right-click** to switch presets, `Auto / Light / Dark` theme, or the Liquid Glass skin;
+   - **Drag edges/corners** to resize freely, **long-press (≥ 0.3s)** to move or drop onto an Antigravity / VS Code window for 165Hz magnetic snap-follow, and **right-click** to switch presets, `Auto / Light / Dark` theme, or the optional Liquid Glass skin;
    - **Clean uninstall anytime:**
      ```powershell
      powershell -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\.antigravity-hud\scripts\uninstall.ps1"

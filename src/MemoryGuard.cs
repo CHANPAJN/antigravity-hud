@@ -86,7 +86,9 @@ namespace AntigravityHud
                 Path.Combine(_agRoot, "brain", "tempmediaStorage"),
                 Path.Combine(_agRoot, "crashes"),
                 Path.Combine(gemDir, "antigravity-insiders", "brain", "tempmediaStorage"),
-                Path.Combine(gemDir, "antigravity-insiders", "crashes")
+                Path.Combine(gemDir, "antigravity-insiders", "crashes"),
+                Path.Combine(gemDir, "antigravity-ide", "brain", "tempmediaStorage"),
+                Path.Combine(gemDir, "antigravity-ide", "crashes")
             };
         }
 

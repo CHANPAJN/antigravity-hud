@@ -608,6 +608,51 @@ namespace AntigravityHud
                 _bar.EnsureDockedAndZOrder();
         }
 
+        private DateTime _lastVsCodeExtCheckUtc = DateTime.MinValue;
+        private long _lastVsCodeExtDirStamp = -1L;
+        private bool _hasOfficialVsCodeExt;
+
+        private bool HasOfficialVsCodeExtension(DateTime nowUtc)
+        {
+            if ((nowUtc - _lastVsCodeExtCheckUtc).TotalSeconds < 60.0 && _lastVsCodeExtDirStamp >= 0)
+                return _hasOfficialVsCodeExt;
+
+            _lastVsCodeExtCheckUtc = nowUtc;
+            try
+            {
+                string userProfile = Path.GetDirectoryName(Path.GetDirectoryName(_agRoot)) ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                string extStable = Path.Combine(userProfile, ".vscode", "extensions");
+                string extInsiders = Path.Combine(userProfile, ".vscode-insiders", "extensions");
+                long t1 = Directory.Exists(extStable) ? Directory.GetLastWriteTimeUtc(extStable).Ticks : 0L;
+                long t2 = Directory.Exists(extInsiders) ? Directory.GetLastWriteTimeUtc(extInsiders).Ticks : 0L;
+                long stamp = unchecked((t1 * 31L) ^ t2);
+                if (stamp == _lastVsCodeExtDirStamp)
+                    return _hasOfficialVsCodeExt;
+
+                _lastVsCodeExtDirStamp = stamp;
+                bool found = false;
+                if (t1 > 0)
+                {
+                    foreach (string d in Directory.EnumerateDirectories(extStable, "google.google-antigravity*"))
+                    {
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found && t2 > 0)
+                {
+                    foreach (string d in Directory.EnumerateDirectories(extInsiders, "google.google-antigravity*"))
+                    {
+                        found = true;
+                        break;
+                    }
+                }
+                _hasOfficialVsCodeExt = found;
+            }
+            catch { }
+            return _hasOfficialVsCodeExt;
+        }
+
         private void RefreshAgPidsIfNeeded(bool force)
         {
             DateTime nowUtc = DateTime.UtcNow;
@@ -615,6 +660,7 @@ namespace AntigravityHud
                 return;
 
             _lastPidScanUtc = nowUtc;
+            bool allowVsCode = HasOfficialVsCodeExtension(nowUtc);
             _agPidCache.Clear();
             try
             {
@@ -623,7 +669,14 @@ namespace AntigravityHud
                     using (p)
                     {
                         string nm = p.ProcessName ?? "";
-                        if (nm.IndexOf("Antigravity", StringComparison.OrdinalIgnoreCase) >= 0)
+                        bool isMatch = nm.IndexOf("Antigravity", StringComparison.OrdinalIgnoreCase) >= 0;
+                        if (!isMatch && allowVsCode &&
+                            (string.Equals(nm, "Code", StringComparison.OrdinalIgnoreCase) ||
+                             string.Equals(nm, "Code - Insiders", StringComparison.OrdinalIgnoreCase)))
+                        {
+                            isMatch = true;
+                        }
+                        if (isMatch)
                         {
                             _agPidCache.Add((uint)p.Id);
                         }
@@ -733,13 +786,35 @@ namespace AntigravityHud
 
         private void OpenBrainFolder()
         {
-            string dir = Path.Combine(_agRoot, "brain");
-            if (!Directory.Exists(dir))
+            string gemDir = Path.GetDirectoryName(_agRoot) ?? _agRoot;
+            string dir = null;
+
+            if (_latestData != null && _latestData.ActiveHud != null && !string.IsNullOrEmpty(_latestData.ActiveHud.Key))
             {
-                string insDir = Path.Combine(Path.GetDirectoryName(_agRoot) ?? _agRoot, "antigravity-insiders", "brain");
-                if (Directory.Exists(insDir)) dir = insDir;
+                int colon = _latestData.ActiveHud.Key.IndexOf(':');
+                if (colon > 0)
+                {
+                    string sfFolder = _latestData.ActiveHud.Key.Substring(0, colon);
+                    string candidate = Path.Combine(gemDir, sfFolder, "brain");
+                    if (Directory.Exists(candidate)) dir = candidate;
+                }
             }
-            if (Directory.Exists(dir))
+
+            if (string.IsNullOrEmpty(dir))
+            {
+                string[] fallbacks = { "antigravity", "antigravity-insiders", "antigravity-ide", "antigravity-cli" };
+                for (int i = 0; i < fallbacks.Length; i++)
+                {
+                    string candidate = Path.Combine(gemDir, fallbacks[i], "brain");
+                    if (Directory.Exists(candidate))
+                    {
+                        dir = candidate;
+                        break;
+                    }
+                }
+            }
+
+            if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
             {
                 try { Process.Start("explorer.exe", dir); } catch { }
             }

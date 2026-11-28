@@ -1548,7 +1548,7 @@ namespace AntigravityHud
 
                 y += barH + S(7);
 
-                // ================= 2. SEGMENTED TABS + READ-ONLY SHIELD BADGE =================
+                // ================= 2. SYMMETRIC SEGMENTED TABS =================
                 int navWrapH = S(32);
                 var rcSegWrap = new Rectangle(pad, y, contentW, navWrapH);
                 Color segWrapBg = Pal.IsDark ? Color.FromArgb(30, 30, 35) : ColSubtleFill;
@@ -1556,13 +1556,11 @@ namespace AntigravityHud
                 Color segActBd = Pal.IsDark ? Color.FromArgb(76, 76, 86) : ColCardBorder;
                 FillRoundCard(g, rcSegWrap, S(9), segWrapBg, ColCardBorder);
 
-                int badgeW = I18n.IsZh ? S(86) : S(78);
-                int tabAreaW = contentW - badgeW - S(10);
-                int thirdTab = (tabAreaW - S(10)) / 3;
+                int thirdTab = (contentW - S(12)) / 3;
                 _rcTabHud = new Rectangle(pad + S(3), y + S(3), thirdTab, navWrapH - S(6));
                 _rcTabLedger = new Rectangle(_rcTabHud.Right + S(3), y + S(3), thirdTab, navWrapH - S(6));
                 _rcTabCommands = new Rectangle(_rcTabLedger.Right + S(3), y + S(3),
-                    (pad + tabAreaW) - (_rcTabLedger.Right + S(3)), navWrapH - S(6));
+                    (rcSegWrap.Right - S(3)) - (_rcTabLedger.Right + S(3)), navWrapH - S(6));
 
                 if (_activeTab == MainTab.WindowHud)
                     FillRoundCard(g, _rcTabHud, S(6), segActBg, segActBd);
@@ -1580,18 +1578,8 @@ namespace AntigravityHud
                     FillRoundCard(g, _rcTabCommands, S(6), ColHoverFill, ColCardBorder);
 
                 DrawCenteredText(g, I18n.T("窗口 HUD", "Window HUD"), _activeTab == MainTab.WindowHud ? fBodyBold : fBody, _activeTab == MainTab.WindowHud ? ColTextMain : ColTextSub, _rcTabHud);
-                DrawCenteredText(g, I18n.T("全局账本", "Ledger"), _activeTab == MainTab.GlobalLedger ? fBodyBold : fBody, _activeTab == MainTab.GlobalLedger ? ColTextMain : ColTextSub, _rcTabLedger);
-                DrawCenteredText(g, I18n.T("快捷指令", "Commands"), _activeTab == MainTab.QuickCommands ? fBodyBold : fBody, _activeTab == MainTab.QuickCommands ? ColTextMain : ColTextSub, _rcTabCommands);
-
-                var rcSafe = new Rectangle(rcSegWrap.Right - badgeW - S(4), y + S(4), badgeW, navWrapH - S(8));
-                FillRoundCard(g, rcSafe, S(12), ColOkSoft, ColOkBorder);
-                string safeTxt = I18n.T("本地·离线", "Offline");
-                int safeTxtW = MeasureTxtW(g, safeTxt, fMetaBold);
-                int safeTotalW = S(6) + S(5) + safeTxtW;
-                int safeStartX = rcSafe.Left + Math.Max(S(7), (rcSafe.Width - safeTotalW) / 2);
-                DrawStatusDot(g, safeStartX + S(3), rcSafe.Top + rcSafe.Height / 2, S(6), ColOk, false);
-                DrawTxtL(g, safeTxt, fMetaBold, ColOkText,
-                    new Rectangle(safeStartX + S(10), rcSafe.Top, rcSafe.Right - (safeStartX + S(10)) - S(4), rcSafe.Height));
+                DrawCenteredText(g, I18n.T("全局账本", "Global Ledger"), _activeTab == MainTab.GlobalLedger ? fBodyBold : fBody, _activeTab == MainTab.GlobalLedger ? ColTextMain : ColTextSub, _rcTabLedger);
+                DrawCenteredText(g, I18n.T("快捷指令", "Quick Commands"), _activeTab == MainTab.QuickCommands ? fBodyBold : fBody, _activeTab == MainTab.QuickCommands ? ColTextMain : ColTextSub, _rcTabCommands);
 
                 y += navWrapH + S(8);
 
@@ -1702,10 +1690,10 @@ namespace AntigravityHud
             HudSnapshot hud, long budget,
             Font fTitle, Font fBodyBold, Font fBody, Font fSmall, Font fSmallBold, Font fMonoBold, Font fMonoReg, Font fBigNum)
         {
-            int cardGap = S(7);
-            int stripH = S(26);
+            int cardGap = S(6);
+            int stripH = S(22);
             int card1H = S(204);
-            int card2H = Math.Max(S(142), availH - card1H - stripH - cardGap * 2);
+            int card2H = Math.Max(S(146), availH - card1H - stripH - cardGap * 2);
 
             // ================= CARD 1: PRECISION 36-TICK GAUGE + HORIZONTAL WEIGHT BARS =================
             var rcCardA = new Rectangle(x, y, w, card1H);
@@ -1747,14 +1735,14 @@ namespace AntigravityHud
                     ? (int)Math.Round((1.0 - (double)hud.CompactSummaryTokens / hud.CompactPreTokens) * 100.0)
                     : 0;
                 healthTxt = savedPct >= 15 ? I18n.TF("已折叠 -{0}% · 余 {1}", "Compacted -{0}% · {1} left", savedPct, FmtCompact(remain)) : I18n.TF("已折叠 · 余 {0}", "Compacted · {0} left", FmtCompact(remain));
-                hBg = ColAccentSoft;
+                hBg = ColSubtleFill;
                 hFg = ColAccent;
             }
             else
             {
                 healthTxt = used > 0 ? ("余 " + FmtCompact(remain) + " · 充裕") : I18n.T("空间充裕", "Healthy");
-                hBg = ColOkSoft;
-                hFg = ColOkText;
+                hBg = ColSubtleFill;
+                hFg = ColTextSub;
             }
 
             int pillW = DrawRightAlignedPill(g, healthTxt, fSmallBold, hBg, hFg, rcCardA.Right - padIn, cy + S(10));
@@ -1785,8 +1773,7 @@ namespace AntigravityHud
                 ? I18n.TF("缓存 {0:F1}% · 入 +{1} / 出 {2}", "Cache {0:F1}% · In +{1} / Out {2}",
                     lat.CacheHitPct, FmtCompact(lat.InTok), FmtCompact(lat.OutTok))
                 : I18n.T("等待采样...", "Waiting for telemetry...");
-            Color rtCol = lat != null && lat.CacheHitPct >= 75 ? ColOkText : ColTextSub;
-            DrawTxtR(g, rightTelemetry, fSmallBold, rtCol, new Rectangle(ix + S(156), cy + S(2), iw - S(156), S(20)));
+            DrawTxtR(g, rightTelemetry, fSmall, ColTextSub, new Rectangle(ix + S(156), cy + S(2), iw - S(156), S(20)));
             cy += S(25);
 
             // Layer 3: 36-Cell Discrete Precision Tick Gauge
@@ -1803,10 +1790,13 @@ namespace AntigravityHud
             // Layer 4: 4-Row Horizontal Ranked Breakdown Bars
             DrawHorizontalRankRows(g, ix, cy, iw, rcCardA.Bottom - S(6) - cy, hud, used, fBody, fBodyBold, fBodyBold, fBody);
 
-            // ================= COMPACT OFFLINE 5H/7D POOL & SUBTASK STRIP =================
+            // ================= BORDERLESS 5H/7D POOL & SUBTASK SUMMARY LINE =================
             var rcPoolStrip = new Rectangle(x, rcCardA.Bottom + cardGap, w, stripH);
             bool stripHovered = rcPoolStrip.Contains(_mousePt);
-            FillRoundCard(g, rcPoolStrip, S(8), stripHovered ? ColHoverFill : ColCardBg, ColCardBorder);
+            if (stripHovered && hud != null && (hud.IsSubagent || hud.SubagentCount > 0))
+            {
+                FillRoundCard(g, rcPoolStrip, S(6), ColHoverFill, ColCardBorder);
+            }
 
             string poolTip = _data != null && !string.IsNullOrEmpty(_data.Rolling5hHoverTip) ? _data.Rolling5hHoverTip : I18n.T("纯离线滚动池用量参考", "Local rolling window usage");
             if (hud != null && hud.SubagentCount > 0)
@@ -1821,7 +1811,7 @@ namespace AntigravityHud
                 HoverDetail = poolTip
             });
 
-            int sx = rcPoolStrip.Left + S(10);
+            int sx = rcPoolStrip.Left + S(6);
             int scy = rcPoolStrip.Top + rcPoolStrip.Height / 2;
             string stripTxtMain = _data != null && !string.IsNullOrEmpty(_data.Rolling5hStripText)
                 ? _data.Rolling5hStripText
@@ -1830,7 +1820,7 @@ namespace AntigravityHud
             if (hud != null && hud.IsSubagent && !string.IsNullOrEmpty(hud.ParentConvKey))
             {
                 string backLbl = I18n.T("← 返回主窗口", "<- Main Chat");
-                int chipW = DrawChipTag(g, backLbl, fSmallBold, ColAccentBtnBg, Color.White, sx, scy, S(6));
+                int chipW = DrawChipTag(g, backLbl, fSmallBold, ColAccentBtnBg, Color.White, sx, scy, S(5));
                 _rcSubagentChip = new Rectangle(sx - S(2), rcPoolStrip.Top, chipW + S(4), rcPoolStrip.Height);
                 sx += chipW + S(8);
                 stripTxtMain = I18n.T("子任务视角 · 归属: ", "Subagent · Parent: ") + hud.ParentTitle;
@@ -1840,20 +1830,20 @@ namespace AntigravityHud
                 bool subOpen = (_hudCard2Mode == HudCard2Mode.Subagents);
                 string subBadge = hud.SubagentWorkingCount > 0
                     ? I18n.TF("● 子任务 {0}/{1} · {2}", "* Sub {0}/{1} · {2}", hud.SubagentWorkingCount, hud.SubagentCount, FmtCompact(hud.SubagentTokens))
-                    : I18n.TF("子任务 {0}个 · {1}", "{0} Subagents · {1}", hud.SubagentCount, FmtCompact(hud.SubagentTokens));
-                Color chipBg = subOpen ? ColAccentBtnBg : (hud.SubagentWorkingCount > 0 ? ColOkSoft : ColAccentSoft);
-                Color chipFg = subOpen ? Color.White : (hud.SubagentWorkingCount > 0 ? ColOkText : ColAccent);
-                int chipW = DrawChipTag(g, subBadge, fSmallBold, chipBg, chipFg, sx, scy, S(6));
+                    : I18n.TF("子任务 {0} · {1}", "{0} Sub · {1}", hud.SubagentCount, FmtCompact(hud.SubagentTokens));
+                Color chipBg = subOpen ? ColAccentSoft : ColSubtleFill;
+                Color chipFg = subOpen ? ColAccent : (hud.SubagentWorkingCount > 0 ? ColOkText : ColTextSub);
+                int chipW = DrawChipTag(g, subBadge, fSmall, chipBg, chipFg, sx, scy, S(5));
                 _rcSubagentChip = new Rectangle(sx - S(2), rcPoolStrip.Top, chipW + S(4), rcPoolStrip.Height);
                 sx += chipW + S(8);
             }
             else
             {
-                sx += DrawChipTag(g, I18n.T("近5h统计", "5h Pool"), fSmallBold, ColSubtleFill, ColTextSub, sx, scy, S(6)) + S(8);
+                sx += DrawChipTag(g, I18n.T("近5h", "5h"), fSmall, ColSubtleFill, ColTextSub, sx, scy, S(5)) + S(8);
             }
 
             DrawTxtL(g, stripTxtMain, fSmall, ColTextSub,
-                new Rectangle(sx, rcPoolStrip.Top, Math.Max(S(20), rcPoolStrip.Right - S(10) - sx), rcPoolStrip.Height));
+                new Rectangle(sx, rcPoolStrip.Top, Math.Max(S(20), rcPoolStrip.Right - S(6) - sx), rcPoolStrip.Height));
 
             // ================= CARD 2: UNIFIED HEADER WITH EXPLICIT [响应明细 | 子任务 N] TABS =================
             var rcCardB = new Rectangle(x, rcPoolStrip.Bottom + cardGap, w, card2H);
@@ -1883,14 +1873,14 @@ namespace AntigravityHud
                 return;
             }
 
-            // Right badge (Thinking health when on Turns, or summary when on Subtasks)
+            // Right badge (Neutral in healthy state; colored only on warning/danger)
             string iqLv = hud != null ? hud.IqLevel : "idle";
             string avgPill = (hud != null && !string.IsNullOrEmpty(hud.IqPill) && hud.IqPill != "--")
-                ? (I18n.T("思考 ", "Think ") + hud.IqPill + " · ")
-                : "";
-            string iqBadgeTxt = iqLv == "ok" ? (avgPill + I18n.T("正常", "OK")) : (iqLv == "warn" ? I18n.T("思考偏低", "Low Think") : (iqLv == "danger" ? I18n.T("无思考链", "No Think") : I18n.T("待命", "Idle")));
-            Color iqBadgeBg = iqLv == "ok" ? ColOkSoft : (iqLv == "warn" ? ColWarnSoft : (iqLv == "danger" ? ColDangerSoft : ColSubtleFill));
-            Color iqBadgeFg = iqLv == "ok" ? ColOkText : (iqLv == "warn" ? ColWarnText : (iqLv == "danger" ? ColDangerText : ColTextSub));
+                ? (I18n.T("思考 ", "Think ") + hud.IqPill)
+                : I18n.T("正常", "OK");
+            string iqBadgeTxt = iqLv == "ok" ? avgPill : (iqLv == "warn" ? I18n.T("思考偏低", "Low Think") : (iqLv == "danger" ? I18n.T("无思考链", "No Think") : I18n.T("待命", "Idle")));
+            Color iqBadgeBg = iqLv == "warn" ? ColWarnSoft : (iqLv == "danger" ? ColDangerSoft : ColSubtleFill);
+            Color iqBadgeFg = iqLv == "warn" ? ColWarnText : (iqLv == "danger" ? ColDangerText : ColTextSub);
             int iqPillW = DrawRightAlignedPill(g, iqBadgeTxt, fSmallBold, iqBadgeBg, iqBadgeFg, rcCardB.Right - padIn, by + S(12));
 
             int fx;
@@ -2512,11 +2502,10 @@ namespace AntigravityHud
                 }
 
                 DrawTxtL(g, "#" + t.TurnNo, isExpanded ? fMonoBold : fMonoReg, isExpanded ? ColTextMain : ColTextSub, new Rectangle(x, y, cTurn, rowH));
-                DrawTxtL(g, t.ShortTag, fMonoBold, ColTextMain, new Rectangle(xMod, y, cMod, rowH));
+                DrawTxtL(g, t.ShortTag, isExpanded ? fMonoBold : fMonoReg, ColTextMain, new Rectangle(xMod, y, cMod, rowH));
 
                 string thinkStr = t.EstThinkTok > 0 ? FmtCompact(t.EstThinkTok) : "—";
-                Color thinkCol = t.EstThinkTok > 0 ? (Pal.IsDark ? ColCatResp : Color.FromArgb(15, 118, 110)) : ColTextSub;
-                DrawTxtR(g, thinkStr, fMonoReg, thinkCol, new Rectangle(xThink, y, cThink, rowH));
+                DrawTxtR(g, thinkStr, fMonoReg, ColTextSub, new Rectangle(xThink, y, cThink, rowH));
                 DrawTxtR(g, FmtCompact(t.OutTok), fMonoReg, ColTextMain, new Rectangle(xOut, y, cOut, rowH));
 
                 Color cacheCol = t.IsPostCompact
@@ -2627,7 +2616,7 @@ namespace AntigravityHud
                 kpi1Label = I18n.T("今日实时消耗", "Today Usage");
                 kpi1Val = FmtBigZh(_data.Today.TotalTokens);
                 kpi1Sub = FmtCostSub(_data.Today.CostUsd, _data.Today.ConvCount);
-                kpi1Col = ColOkText;
+                kpi1Col = ColAccent;
             }
             else if (_ledgerPeriod == PeriodTab.Yesterday)
             {
@@ -2679,14 +2668,14 @@ namespace AntigravityHud
                 kpi3Label = I18n.T("缓存与活跃窗", "Cache & Chats");
                 kpi3Val = string.Format("{0:F1}%", _data.AllTimeCachePct);
                 kpi3Sub = I18n.TF("近35日 {0}个活跃会话", "{0} active chats (35d)", _data.All.ConvCount);
-                kpi3Col = ColOkText;
+                kpi3Col = ColTextMain;
             }
             else
             {
                 kpi3Label = I18n.T("累计总消耗", "All-Time Total");
                 kpi3Val = FmtBigZh(_data.AllTimeTokens);
                 kpi3Sub = I18n.TF("总缓存命中 {0:F1}%", "Avg cache hit {0:F1}%", _data.AllTimeCachePct);
-                kpi3Col = ColAccent;
+                kpi3Col = ColTextMain;
             }
 
             int khNew = S(70);
@@ -3481,7 +3470,7 @@ namespace AntigravityHud
             Font fSmall, Font fSmallBold)
         {
             MemGuardSnapshot mg = mgSpec ?? new MemGuardSnapshot();
-            bool hasMemWarn = mg.IsMemHigh || mg.TempCacheCount > 0;
+            bool hasMemWarn = mg.IsMemHigh || mg.TempCacheMB >= 256.0;
             bool hasExtLedger = extApi != null && extApi.HasLedger;
             bool hasExtConv = hasExtLedger && extApi.ConvUsd > 0.0001;
             bool hasExtToday = hasExtLedger && extApi.TodayUsd > 0.0001;
@@ -3490,7 +3479,7 @@ namespace AntigravityHud
             bool isPosLocked = cfg != null && cfg.PositionLocked;
 
             var rcBar = new Rectangle(x, y, w, h);
-            FillRoundCard(g, rcBar, S(8), ColCardBg, hasMemWarn ? ColWarnBorder : ColCardBorder);
+            FillRoundCard(g, rcBar, S(8), ColCardBg, mg.IsMemHigh ? ColWarnBorder : ColCardBorder);
 
             int cy = y + h / 2;
             Color mgDotCol = mg.IsMemHigh ? ColDanger : (hasMemWarn ? ColWarn : ColOk);
@@ -3507,7 +3496,7 @@ namespace AntigravityHud
             int btnH = S(22);
             int btnY = cy - btnH / 2;
             string guardTxt = I18n.T("省存:", "AutoTrim:") + (mg.AutoGuardEnabled ? I18n.T("开", "On") : I18n.T("关", "Off"));
-            string cleanTxt = hasMemWarn ? I18n.T("清缓存", "Clean") : I18n.T("释存", "Trim");
+            string cleanTxt = mg.TempCacheCount > 0 ? I18n.T("清缓存", "Clean") : I18n.T("释存", "Trim");
             int btnAutoW = Math.Max(S(54), MeasureTxtW(g, guardTxt, fSmallBold) + S(14));
             int btnCleanW = Math.Max(S(44), MeasureTxtW(g, cleanTxt, fSmallBold) + S(14));
             int memTxtW = MeasureTxtW(g, memLbl, fSmallBold) + S(6);
@@ -3628,7 +3617,7 @@ namespace AntigravityHud
             }
             else if (hud != null)
             {
-                leftStatus = I18n.TF("会话 {0} ({1}) · 第{2}步 · 同步于 {3:HH:mm:ss}", "Chat {0} ({1}) · Step {2} · {3:HH:mm:ss}",
+                leftStatus = I18n.TF("纯本地 · 会话 {0} ({1}) · 第{2}步 · {3:HH:mm:ss}", "Offline · Chat {0} ({1}) · Step {2} · {3:HH:mm:ss}",
                     hud.ShortId, hud.Surface, hud.TotalSteps, _data.RefreshedAt);
             }
             else

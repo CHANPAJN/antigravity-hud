@@ -2154,10 +2154,10 @@ namespace AntigravityHud
 
             long denom = Math.Max(1L, totalUsed > 0 ? totalUsed : rows.Sum(r => r.Tok));
             int rowH = S(24);
-            int labelW = S(168);
+            int labelW = S(188);
             int valW = S(92);
             int barX = x + labelW + S(8);
-            int barW = Math.Max(S(64), w - labelW - valW - S(16));
+            int barW = Math.Max(S(56), w - labelW - valW - S(16));
 
             for (int i = 0; i < rows.Length; i++)
             {
@@ -2521,7 +2521,7 @@ namespace AntigravityHud
                 string durStr = (_turnFilter == TurnQuickFilter.SlowWait && t.WaitSec.HasValue)
                     ? (genDurStr == "—" ? I18n.TF("等{0:F0}s", "W{0:F0}s", t.WaitSec.Value) : I18n.TF("等{0:F0}s+{1}", "W{0:F0}s+{1}", t.WaitSec.Value, genDurStr))
                     : (isSlowFirst ? (genDurStr == "—" ? string.Format("+{0:F0}s", t.WaitSec.Value) : string.Format("+{0:F0}s/{1}", t.WaitSec.Value, genDurStr)) : genDurStr);
-                int cDurReal = (_turnFilter == TurnQuickFilter.SlowWait || isSlowFirst) ? S(72) : cDur;
+                int cDurReal = (_turnFilter == TurnQuickFilter.SlowWait || isSlowFirst) ? S(62) : cDur;
                 int cSpdReal = Math.Max(S(46), cSpd - (cDurReal - cDur));
                 DrawTxtR(g, spdStr, fMonoReg, ColTextMain, new Rectangle(xSpd, y, cSpdReal, rowH));
                 DrawTxtR(g, durStr, fMonoReg, isSlowFirst ? ColWarnText : ColTextSub, new Rectangle(xSpd + cSpdReal, y, cDurReal, rowH));

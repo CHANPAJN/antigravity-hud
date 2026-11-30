@@ -23,11 +23,17 @@
   <a href="https://linux.do"><img src="https://img.shields.io/badge/Community-LINUX%20DO-1C1C1E?style=flat-square&logo=linux&logoColor=34D399" alt="LINUX DO 社区" /></a>
 </p>
 
-<img src="./docs/bento-hero-zh.png" width="880" alt="Antigravity HUD 悬浮胶囊、版本兼容菜单与窗口 HUD 主面板" />
+<img src="./docs/demo-zh.gif" width="880" alt="Antigravity HUD 独立挂件磁吸跟随、悬停速览与三页详情动态演示" />
 
 <sub>独立开源社区项目，与 Google LLC 无隶属或官方背书关系。</sub>
 
 </div>
+
+## 界面全景（高清细节）
+
+<p align="center">
+  <img src="./docs/bento-hero-zh.png" width="880" alt="Antigravity HUD 悬浮胶囊、版本兼容菜单与窗口 HUD 主面板" />
+</p>
 
 ## 为什么做成独立外置程序？
 

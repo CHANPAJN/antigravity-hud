@@ -318,6 +318,9 @@ namespace AntigravityHud
             EnsureDockedAndZOrder();
         }
 
+        private int _pendingResizeH;
+        private int _pendingResizeV;
+
         private void OnBarMouseDown(object sender, MouseEventArgs e)
         {
             HideHoverPeekImmediate();
@@ -325,29 +328,24 @@ namespace AntigravityHud
             {
                 int gripH, gripV;
                 HitResizeEdges(e.X, e.Y, out gripH, out gripV);
-                if (gripH != 0 || gripV != 0)
-                {
-                    _longPressTimer.Stop();
-                    _leftPressActive = true;
-                    _isDragging = false;
-                    _isResizing = true;
-                    _resizeSide = gripH;
-                    _resizeSideV = gripV;
-                    _resizeStartRect = GetActualScreenBounds();
-                    _resizeCurrentWidth = _resizeStartRect.Width;
-                    _resizeCurrentHeight = _resizeStartRect.Height;
-                    Capture = true;
-                    Cursor = ResolveResizeCursor(gripH, gripV);
-                    RenderLayered(true);
-                    return;
-                }
-
                 _leftPressActive = true;
                 _isDragging = false;
                 _isResizing = false;
+                _pendingResizeH = gripH;
+                _pendingResizeV = gripV;
                 _pressStartScreenPt = Cursor.Position;
                 _pressStartRect = GetActualScreenBounds();
                 _dragCurrentTopLeft = new Point(_pressStartRect.X, _pressStartRect.Y);
+
+                if (gripH != 0 || gripV != 0)
+                {
+                    _longPressTimer.Stop();
+                    _resizeStartRect = _pressStartRect;
+                    _resizeCurrentWidth = _resizeStartRect.Width;
+                    _resizeCurrentHeight = _resizeStartRect.Height;
+                    Cursor = ResolveResizeCursor(gripH, gripV);
+                    return;
+                }
 
                 if (!_config.PositionLocked)
                 {
@@ -409,6 +407,24 @@ namespace AntigravityHud
             }
 
             Point curPt = Cursor.Position;
+            int dx = curPt.X - _pressStartScreenPt.X;
+            int dy = curPt.Y - _pressStartScreenPt.Y;
+
+            if (!_isResizing && (_pendingResizeH != 0 || _pendingResizeV != 0))
+            {
+                if (Math.Abs(dx) >= 4 || Math.Abs(dy) >= 4)
+                {
+                    _isResizing = true;
+                    _resizeSide = _pendingResizeH;
+                    _resizeSideV = _pendingResizeV;
+                    Capture = true;
+                }
+                else
+                {
+                    return;
+                }
+            }
+
             if (_isResizing)
             {
                 int nextW = _resizeCurrentWidth;
@@ -440,9 +456,6 @@ namespace AntigravityHud
                 return;
             }
 
-            int dx = curPt.X - _pressStartScreenPt.X;
-            int dy = curPt.Y - _pressStartScreenPt.Y;
-
             if (!_isDragging)
             {
                 if (!_config.PositionLocked && (Math.Abs(dx) >= DragStartPixels || Math.Abs(dy) >= DragStartPixels))
@@ -473,6 +486,8 @@ namespace AntigravityHud
 
             _longPressTimer.Stop();
             _leftPressActive = false;
+            _pendingResizeH = 0;
+            _pendingResizeV = 0;
 
             if (_isResizing)
             {
@@ -506,6 +521,8 @@ namespace AntigravityHud
         {
             _longPressTimer.Stop();
             _leftPressActive = false;
+            _pendingResizeH = 0;
+            _pendingResizeV = 0;
             if (_isResizing)
             {
                 FinishResize(false);
@@ -810,16 +827,30 @@ namespace AntigravityHud
             bool activeHere = hud != null && hud.IsRunning && hud.ActiveElapsedSec > 0;
             string style = (_config != null && !string.IsNullOrEmpty(_config.BarStyle)) ? _config.BarStyle : "compact";
 
+            bool hasTps = lat != null && lat.Tps.HasValue;
+            string baseTpsCompact = hasTps ? (Math.Round(lat.Tps.Value) + "t/s") : "";
+            string baseTpsSpaced = hasTps ? (Math.Round(lat.Tps.Value) + " t/s") : "";
+
             string sTpsCompact, sTpsSpaced;
             if (activeHere)
             {
-                sTpsCompact = hud.ActivePhaseLabel + " " + hud.ActiveElapsedSec + "s";
-                sTpsSpaced = hud.ActivePhaseLabel + " · " + hud.ActiveElapsedSec + "s";
+                if (hasTps)
+                {
+                    // Keep compact speed width 100% stable (`27t/s`) so narrow capsules never drop tiers while running;
+                    // ring center pulse dot already indicates active execution. Show elapsed seconds in labeled/full tiers.
+                    sTpsCompact = baseTpsCompact;
+                    sTpsSpaced = baseTpsSpaced + " · " + hud.ActiveElapsedSec + "s";
+                }
+                else
+                {
+                    sTpsCompact = hud.ActivePhaseLabel + " " + hud.ActiveElapsedSec + "s";
+                    sTpsSpaced = hud.ActivePhaseLabel + " · " + hud.ActiveElapsedSec + "s";
+                }
             }
-            else if (lat != null && lat.Tps.HasValue)
+            else if (hasTps)
             {
-                sTpsCompact = Math.Round(lat.Tps.Value) + "t/s";
-                sTpsSpaced = Math.Round(lat.Tps.Value) + " t/s";
+                sTpsCompact = baseTpsCompact;
+                sTpsSpaced = baseTpsSpaced;
             }
             else if (lat != null && lat.DurationSec.HasValue)
             {
@@ -932,8 +963,8 @@ namespace AntigravityHud
                         }
                     }
 
-                    // 3) Auto-complete ALL remaining free width into the continuous 4-color Liquid Context Progress Bar!
-                    if (remPx >= inlineGap + Hs(18f, hScale))
+                    // 3) Auto-complete remaining width into the 4-color Liquid Gauge ONLY once core numeric readouts (Tier >= 4) fit!
+                    if (chosenTier >= 4 && remPx >= inlineGap + Hs(18f, hScale))
                     {
                         flexGaugeW = remPx - inlineGap;
                     }
@@ -960,7 +991,7 @@ namespace AntigravityHud
                         }
                         int remHost = Math.Max(0, computedW - tierWidths[chosenTier]);
                         int gapInline = Hs(8f, hScale);
-                        if (remHost >= gapInline + Hs(24f, hScale)) flexGaugeW = remHost - gapInline;
+                        if (chosenTier >= 4 && remHost >= gapInline + Hs(24f, hScale)) flexGaugeW = remHost - gapInline;
                         else if (tierSeps[chosenTier] > 0) perSepBonusPx = remHost / tierSeps[chosenTier];
                     }
                 }
@@ -1169,7 +1200,7 @@ namespace AntigravityHud
                 x += Hs(3f, hScale);
                 x += MeasureOrDrawStr(g, "(" + sBudgetPair + ")", fReg, colSub, x, cy, draw);
             }
-            else if (tier >= 4)
+            else if (tier >= 2)
             {
                 x += Hs(2.5f, hScale);
                 x += MeasureOrDrawStr(g, sUsed, fReg, colSub, x, cy, draw);
@@ -1208,16 +1239,16 @@ namespace AntigravityHud
             sepCountOut++;
             x = DrawElasticSep(g, x, cy, sepH, colDiv, baseSepHalfPx + leftBonus, baseSepHalfPx + rightBonus, draw);
 
-            // 2. Speed t/s or Live Elapsed Counter (HIGHEST PRIORITY right after Context %!)
+            // 2. Speed t/s (Always visible from Tier >= 1; Tier 2 adds Used `k` right before the divider!)
             Color tpsCol = hudIsRunningColor(running, sTps) ? pal.OkText : colMain;
-            if (tier == 1 && draw && totalW > 0)
+            if ((tier == 1 || tier == 2) && draw && totalW > 0)
             {
                 int tpsW = MeasureOrDrawStr(g, sTps, fBold, tpsCol, 0, cy, false);
                 x = Math.Max(x, totalW - padEndPx - tpsW);
             }
             x += MeasureOrDrawStr(g, sTps, fBold, tpsCol, x, cy, draw);
 
-            if (tier <= 1)
+            if (tier <= 2)
             {
                 return x + padEndPx;
             }
@@ -1225,11 +1256,11 @@ namespace AntigravityHud
             sepCountOut++;
             x = DrawElasticSep(g, x, cy, sepH, colDiv, baseSepHalfPx + leftBonus, baseSepHalfPx + rightBonus, draw);
 
-            // 3. Cache Hit % (+ Last Turn In/Out tokens in Tier >= 8!)
+            // 3. Cache Hit % (Tier >= 3)
             int dotD = Math.Max(4, Hs(6f, hScale));
             int cacheTextW = MeasureOrDrawStr(g, sCache, fBold, colMain, 0, cy, false);
             int dotAdvance = dotD + Hs(isLabeled ? 4f : 3f, hScale);
-            if (tier == 2 && draw && totalW > 0)
+            if (tier == 3 && draw && totalW > 0)
             {
                 x = Math.Max(x, totalW - padEndPx - (dotAdvance + cacheTextW));
             }
@@ -1254,7 +1285,7 @@ namespace AntigravityHud
                 x += MeasureOrDrawStr(g, "(" + sLastIo + ")", fReg, colSub, x, cy, draw);
             }
 
-            if (tier <= 2)
+            if (tier <= 3)
             {
                 return x + padEndPx;
             }

@@ -23,11 +23,17 @@ Zero `app.asar` patching, zero injected IDE extensions, zero credential reads, a
   <a href="https://linux.do"><img src="https://img.shields.io/badge/Community-LINUX%20DO-1C1C1E?style=flat-square&logo=linux&logoColor=34D399" alt="LINUX DO Community" /></a>
 </p>
 
-<img src="./docs/bento-hero-en.png" width="880" alt="Antigravity HUD Floating Capsule, Edition Support & Window HUD Inspector" />
+<img src="./docs/demo-en.gif" width="880" alt="Antigravity HUD Live Magnetic Follow, Hover Peek & 3-Tab Dashboard Demo" />
 
 <sub>Independent community project. Not affiliated with or endorsed by Google LLC.</sub>
 
 </div>
+
+## High-Resolution Overview
+
+<p align="center">
+  <img src="./docs/bento-hero-en.png" width="880" alt="Antigravity HUD Floating Capsule, Edition Support & Window HUD Inspector" />
+</p>
 
 ## Why Run Out-of-Process?
 

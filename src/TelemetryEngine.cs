@@ -502,7 +502,8 @@ namespace AntigravityHud
 
                 if (fi.Length == st.LastOffset && fi.LastWriteTimeUtc == st.LastWriteUtc)
                 {
-                    if (st.IsWorking && (DateTime.Now - st.LastStepLocal).TotalSeconds > 120.0)
+                    double idleLimit = st.LatestIsToolExec ? 75.0 : 32.0;
+                    if (st.IsWorking && (DateTime.Now - st.LastStepLocal).TotalSeconds > idleLimit)
                         st.IsWorking = false;
                     return;
                 }
@@ -546,7 +547,8 @@ namespace AntigravityHud
                     }
                 }
 
-                if (st.IsWorking && (DateTime.Now - st.LastStepLocal).TotalSeconds > 120.0)
+                double idleLimitAfterRead = st.LatestIsToolExec ? 75.0 : 32.0;
+                if (st.IsWorking && (DateTime.Now - st.LastStepLocal).TotalSeconds > idleLimitAfterRead)
                     st.IsWorking = false;
             }
             catch { }
@@ -615,6 +617,7 @@ namespace AntigravityHud
 
             if (stepType == "GENERIC")
             {
+                st.LatestIsToolExec = false;
                 if (line.IndexOf("Created the following subagent", StringComparison.Ordinal) >= 0 &&
                     line.IndexOf("conversationId", StringComparison.Ordinal) >= 0)
                 {
@@ -679,7 +682,7 @@ namespace AntigravityHud
                         }
                     }
                 }
-                else if (status == "DONE" || status == "ERROR")
+                else
                 {
                     st.IsWorking = false;
                     st.LatestIsToolExec = false;
@@ -2361,7 +2364,7 @@ namespace AntigravityHud
             }
             if (targetState == null && orderedStates.Count > 0)
             {
-                targetState = orderedStates[0];
+                targetState = orderedStates.FirstOrDefault(s => !s.IsSubagent && !s.IsSideQuestion) ?? orderedStates[0];
             }
 
             // Ensure the auto-matched active window sits at index 0 of RecentOptions so UI header matches 100%
@@ -2494,7 +2497,9 @@ namespace AntigravityHud
                     return ResolveActiveSideQuestionIfNewer(insLatest);
             }
 
-            return orderedStates.Count > 0 ? ResolveActiveSideQuestionIfNewer(orderedStates[0]) : null;
+            ConvTrackState primaryFallback = orderedStates.FirstOrDefault(s => !s.IsSubagent && !s.IsSideQuestion);
+            ConvTrackState picked = primaryFallback ?? (orderedStates.Count > 0 ? orderedStates[0] : null);
+            return picked != null ? ResolveActiveSideQuestionIfNewer(picked) : null;
         }
 
         private static DateTime GetUserFocusUtc(ConvTrackState st)
